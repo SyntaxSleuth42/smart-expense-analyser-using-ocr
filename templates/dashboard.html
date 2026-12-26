@@ -1,20 +1,109 @@
 {% extends "base.html" %}
 {% block title %}Dashboard · Smart Expense Analyzer{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">EXPENSE ANALYTICS</p><h1>Dashboard</h1><p>Overview of your saved receipt expenses.</p></div><a class="primary button-link" href="{{ url_for('index') }}">+ Scan Receipt</a></div>
+<div class="page-heading">
+  <div><p class="eyebrow">EXPENSE ANALYTICS</p><h1>Dashboard</h1><p>Overview of your saved receipt expenses and spending patterns.</p></div>
+  <a class="primary button-link" href="{{ url_for('index') }}">+ Scan Receipt</a>
+</div>
+
 <div class="stats">
   <div class="stat"><span>Total expenses</span><strong>{{ summary['count'] }}</strong></div>
   <div class="stat"><span>Total spending</span><strong>₹{{ '%.2f'|format(summary['total']|float) }}</strong></div>
   <div class="stat"><span>Average expense</span><strong>₹{{ '%.2f'|format(summary['average']|float) }}</strong></div>
 </div>
+
+<section class="panel budget-panel">
+  <div class="panel-heading">
+    <div><h2>Monthly budget</h2><p class="muted">Budget for {{ current_month }}</p></div>
+    <form action="{{ url_for('update_budget') }}" method="post" class="budget-form">
+      <input type="number" name="monthly_budget" min="1" step="100" value="{{ '%.0f'|format(monthly_budget|float) }}">
+      <button class="secondary" type="submit">Update</button>
+    </form>
+  </div>
+  <div class="budget-values">
+    <strong>₹{{ '%.2f'|format(current_month_spending|float) }}</strong>
+    <span>of ₹{{ '%.2f'|format(monthly_budget|float) }}</span>
+    {% if current_month_spending|float > monthly_budget|float %}
+      <span class="status danger-text">Over budget</span>
+    {% else %}
+      <span class="status success-text">₹{{ '%.2f'|format(budget_remaining|float) }} remaining</span>
+    {% endif %}
+  </div>
+  <div class="progress"><div class="progress-fill" style="width: {{ budget_used_pct|float }}%"></div></div>
+  <small>{{ '%.1f'|format((current_month_spending|float / monthly_budget|float * 100) if monthly_budget|float > 0 else 0) }}% of monthly budget used</small>
+</section>
+
+<section class="panel insight-panel">
+  <div class="panel-heading"><h2>Smart insights</h2><span class="badge">Automatic analysis</span></div>
+  <div class="insight-grid">
+    {% for insight in insights %}
+      <div class="insight-card"><span class="insight-dot">●</span><p>{{ insight }}</p></div>
+    {% else %}
+      <p class="empty">Save a few expenses to generate spending insights.</p>
+    {% endfor %}
+  </div>
+</section>
+
 <div class="chart-grid">
   <section class="panel chart-panel"><h2>Spending by category</h2><canvas id="categoryChart"></canvas></section>
   <section class="panel chart-panel"><h2>Monthly spending</h2><canvas id="monthChart"></canvas></section>
 </div>
-<section class="panel"><div class="panel-heading"><h2>Recent expenses</h2><a href="{{ url_for('history') }}">View all</a></div>
-<table><thead><tr><th>Merchant</th><th>Date</th><th>Category</th><th>Total</th></tr></thead><tbody>
-{% for e in recent %}<tr><td><a href="{{ url_for('expense_detail', expense_id=e['expense_id']) }}">{{ e['merchant_name'] }}</a></td><td>{{ e['expense_date'] or '—' }}</td><td><span class="badge">{{ e['category'] }}</span></td><td>₹{{ '%.2f'|format(e['total_amount']|float) }}</td></tr>{% else %}<tr><td colspan="4" class="empty">No expenses yet.</td></tr>{% endfor %}
-</tbody></table></section>
+
+<div class="analysis-grid">
+  <section class="panel">
+    <div class="panel-heading"><h2>Top 5 expenses</h2></div>
+    {% if top_expenses %}
+      <div class="rank-list">
+      {% for e in top_expenses %}
+        <div class="rank-row">
+          <div><strong>{{ e['merchant_name'] }}</strong><span>{{ e['category'] }} · {{ e['expense_date'] or 'No date' }}</span></div>
+          <strong>₹{{ '%.2f'|format(e['total_amount']|float) }}</strong>
+        </div>
+      {% endfor %}
+      </div>
+    {% else %}<p class="empty">No expenses yet.</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading"><h2>Top items by spending</h2></div>
+    {% if top_items %}
+      <div class="rank-list">
+      {% for item in top_items %}
+        <div class="rank-row">
+          <div><strong>{{ item['item_name'] }}</strong><span>Quantity: {{ '%.1f'|format(item['quantity']|float) }}</span></div>
+          <strong>₹{{ '%.2f'|format(item['spending']|float) }}</strong>
+        </div>
+      {% endfor %}
+      </div>
+    {% else %}<p class="empty">Item-level analysis will appear after saving receipts.</p>{% endif %}
+  </section>
+</div>
+
+{% if unusual %}
+<section class="panel warning-panel">
+  <div class="panel-heading"><h2>Unusual spending</h2><span class="badge warning-badge">Review recommended</span></div>
+  <div class="rank-list">
+  {% for e in unusual %}
+    <div class="rank-row unusual-row">
+      <div><strong>{{ e['merchant_name'] }}</strong><span>{{ e['category'] }}</span></div>
+      <div><strong>₹{{ '%.2f'|format(e['total_amount']|float) }}</strong><span>{{ e['reason'] }}</span></div>
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-heading"><h2>Recent expenses</h2><a href="{{ url_for('history') }}">View all</a></div>
+  <table><thead><tr><th>Merchant</th><th>Date</th><th>Category</th><th>Total</th></tr></thead><tbody>
+  {% for e in recent %}
+    <tr><td><a href="{{ url_for('expense_detail', expense_id=e['expense_id']) }}">{{ e['merchant_name'] }}</a></td><td>{{ e['expense_date'] or '—' }}</td><td><span class="badge">{{ e['category'] }}</span></td><td>₹{{ '%.2f'|format(e['total_amount']|float) }}</td></tr>
+  {% else %}
+    <tr><td colspan="4" class="empty">No expenses yet.</td></tr>
+  {% endfor %}
+  </tbody></table>
+</section>
+
 <script>
 const categories={{ category_rows|map(attribute='category')|list|tojson }};
 const categoryValues={{ category_rows|map(attribute='total')|list|tojson }};
