@@ -71,11 +71,14 @@ def init_db():
             raw_text TEXT,
             created_at TEXT NOT NULL
         )""")
-    try:
-        conn.execute("ALTER TABLE expenses ADD COLUMN address TEXT DEFAULT ''")
-        conn.commit()
-    except Exception:
-        pass
+    # Migrate older databases without leaving a failed PostgreSQL
+    # transaction behind. New databases already get the column above.
+    if DATABASE_URL:
+        conn.execute("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS address TEXT DEFAULT ''")
+    else:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(expenses)").fetchall()}
+        if "address" not in columns:
+            conn.execute("ALTER TABLE expenses ADD COLUMN address TEXT DEFAULT ''")
 
     conn.execute(f"""
         CREATE TABLE IF NOT EXISTS expense_items (
