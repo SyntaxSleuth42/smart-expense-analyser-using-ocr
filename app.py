@@ -61,6 +61,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS expenses (
             expense_id {id_type},
             merchant_name TEXT,
+            address TEXT DEFAULT '',
             expense_date TEXT,
             category TEXT,
             subtotal DOUBLE PRECISION DEFAULT 0,
@@ -70,6 +71,12 @@ def init_db():
             raw_text TEXT,
             created_at TEXT NOT NULL
         )""")
+    try:
+        conn.execute("ALTER TABLE expenses ADD COLUMN address TEXT DEFAULT ''")
+        conn.commit()
+    except Exception:
+        pass
+
     conn.execute(f"""
         CREATE TABLE IF NOT EXISTS expense_items (
             item_id {id_type},
@@ -132,6 +139,7 @@ def save_expense():
     merchant = request.form.get("merchant_name", "").strip() or "Unknown Merchant"
     expense_date = normalize_date(request.form.get("expense_date", ""))
     category = request.form.get("category", "Other").strip() or "Other"
+    address = request.form.get("address", "").strip()
     subtotal = to_float(request.form.get("subtotal"))
     tax = to_float(request.form.get("tax"))
     total = to_float(request.form.get("total_amount"))
@@ -144,9 +152,9 @@ def save_expense():
     conn = get_db()
     cur = conn.execute(
         """INSERT INTO expenses
-           (merchant_name, expense_date, category, subtotal, tax, total_amount, receipt_image, raw_text, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING expense_id""",
-        (merchant, expense_date, category, subtotal, tax, total, receipt_image, raw_text, datetime.now().isoformat(timespec="seconds")),
+           (merchant_name, address, expense_date, category, subtotal, tax, total_amount, receipt_image, raw_text, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING expense_id""",
+        (merchant, address, expense_date, category, subtotal, tax, total, receipt_image, raw_text, datetime.now().isoformat(timespec="seconds")),
     )
     expense_id = cur.fetchone()["expense_id"]
 
@@ -246,9 +254,9 @@ def export_csv():
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Expense ID", "Merchant", "Date", "Category", "Subtotal", "Tax", "Total", "Created At"])
+    writer.writerow(["Expense ID", "Merchant", "Address", "Date", "Category", "Subtotal", "Tax", "Total", "Created At"])
     for row in rows:
-        writer.writerow([row["expense_id"], row["merchant_name"], row["expense_date"], row["category"], row["subtotal"], row["tax"], row["total_amount"], row["created_at"]])
+        writer.writerow([row["expense_id"], row["merchant_name"], row["address"], row["expense_date"], row["category"], row["subtotal"], row["tax"], row["total_amount"], row["created_at"]])
 
     data = io.BytesIO(output.getvalue().encode("utf-8"))
     return send_file(data, mimetype="text/csv", as_attachment=True, download_name="expense_history.csv")
