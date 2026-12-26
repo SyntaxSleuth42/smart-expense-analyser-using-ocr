@@ -11,7 +11,8 @@
       <label>Merchant name<input name="merchant_name" value="{{ data.merchant_name }}"></label>
       <label>Address<input name="address" value="{{ data.address|default('') }}" placeholder="Receipt address"></label>
       <label>Date<input type="text" name="expense_date" value="{{ data.expense_date }}" placeholder="YYYY-MM-DD"></label>
-      <label>Category<select name="category">{% for c in categories %}<option value="{{ c }}" {% if c == data.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+      <label>Category<select name="category">{% for c in categories %}<option value="{{ c }}" {% if c == data.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+        <small>ML prediction: {{ data.category_method|default('Automatic') }} · Confidence: {{ '%.0f'|format((data.category_confidence|default(0)|float) * 100) }}%</small></label>
       <label>Subtotal<input type="number" step="0.01" name="subtotal" value="{{ '%.2f'|format(data.subtotal|float) }}"></label>
       <label>Tax / GST<input type="number" step="0.01" name="tax" value="{{ '%.2f'|format(data.tax|float) }}"></label>
       <label>Total amount<input type="number" step="0.01" name="total_amount" value="{{ '%.2f'|format(data.total_amount|float) }}"></label>
