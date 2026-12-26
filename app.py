@@ -2,7 +2,7 @@ import csv
 import io
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Flask, flash, jsonify, redirect, render_template, request, send_file, url_for
 from werkzeug.utils import secure_filename
@@ -79,6 +79,21 @@ def init_db():
         columns = {row[1] for row in conn.execute("PRAGMA table_info(expenses)").fetchall()}
         if "address" not in columns:
             conn.execute("ALTER TABLE expenses ADD COLUMN address TEXT DEFAULT ''")
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS app_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL
+        )""")
+    budget_row = conn.execute(
+        "SELECT setting_value FROM app_settings WHERE setting_key = ?",
+        ("monthly_budget",),
+    ).fetchone()
+    if not budget_row:
+        conn.execute(
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)",
+            ("monthly_budget", "20000"),
+        )
 
     conn.execute(f"""
         CREATE TABLE IF NOT EXISTS expense_items (
@@ -184,29 +199,170 @@ def save_expense():
 @app.route("/dashboard")
 def dashboard():
     conn = get_db()
+
     summary = conn.execute(
         """SELECT COUNT(*) AS count, COALESCE(SUM(total_amount),0) AS total,
                   COALESCE(AVG(total_amount),0) AS average FROM expenses"""
     ).fetchone()
+
     category_rows = conn.execute(
         """SELECT category, COALESCE(SUM(total_amount),0) AS total
            FROM expenses GROUP BY category ORDER BY total DESC"""
     ).fetchall()
+
     month_rows = conn.execute(
         """SELECT substr(expense_date,1,7) AS month, COALESCE(SUM(total_amount),0) AS total
            FROM expenses WHERE expense_date != '' GROUP BY month ORDER BY month"""
     ).fetchall()
+
     recent = conn.execute(
         """SELECT * FROM expenses ORDER BY expense_id DESC LIMIT 8"""
     ).fetchall()
+
+    top_expenses = conn.execute(
+        """SELECT * FROM expenses ORDER BY total_amount DESC LIMIT 5"""
+    ).fetchall()
+
+    top_items = conn.execute(
+        """SELECT item_name,
+                  COALESCE(SUM(quantity),0) AS quantity,
+                  COALESCE(SUM(quantity * price),0) AS spending
+           FROM expense_items
+           WHERE item_name != ''
+           GROUP BY item_name
+           ORDER BY spending DESC
+           LIMIT 5"""
+    ).fetchall()
+
+    today = datetime.now().date()
+    current_month = today.strftime("%Y-%m")
+    previous_month = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+
+    current_month_spending = conn.execute(
+        """SELECT COALESCE(SUM(total_amount),0) AS total
+           FROM expenses WHERE substr(expense_date,1,7) = ?""",
+        (current_month,),
+    ).fetchone()["total"]
+
+    previous_month_spending = conn.execute(
+        """SELECT COALESCE(SUM(total_amount),0) AS total
+           FROM expenses WHERE substr(expense_date,1,7) = ?""",
+        (previous_month,),
+    ).fetchone()["total"]
+
+    budget_row = conn.execute(
+        "SELECT setting_value FROM app_settings WHERE setting_key = ?",
+        ("monthly_budget",),
+    ).fetchone()
+    monthly_budget = to_float(budget_row["setting_value"], 20000) if budget_row else 20000
+    budget_used_pct = (current_month_spending / monthly_budget * 100) if monthly_budget > 0 else 0
+    budget_remaining = max(monthly_budget - current_month_spending, 0)
+
+    insights = []
+    category_data = [dict(row) for row in category_rows]
+    total_spending = float(summary["total"] or 0)
+
+    if category_data and total_spending > 0:
+        top_category = category_data[0]
+        share = float(top_category["total"]) / total_spending * 100
+        insights.append(
+            f"{top_category['category']} is your highest spending category at "
+            f"₹{float(top_category['total']):,.2f} ({share:.1f}% of total spending)."
+        )
+
+    if previous_month_spending > 0:
+        change = ((current_month_spending - previous_month_spending) / previous_month_spending) * 100
+        direction = "increased" if change >= 0 else "decreased"
+        insights.append(
+            f"Your spending {direction} by {abs(change):.1f}% compared with {previous_month}."
+        )
+    elif current_month_spending > 0:
+        insights.append(
+            f"You have recorded ₹{float(current_month_spending):,.2f} in spending for {current_month}."
+        )
+
+    if monthly_budget > 0 and current_month_spending > monthly_budget:
+        insights.append(
+            f"You are ₹{float(current_month_spending - monthly_budget):,.2f} over your monthly budget."
+        )
+    elif monthly_budget > 0:
+        insights.append(
+            f"You have ₹{float(budget_remaining):,.2f} remaining from your monthly budget."
+        )
+
+    all_expenses = conn.execute(
+        "SELECT expense_id, merchant_name, category, total_amount FROM expenses"
+    ).fetchall()
+
+    category_stats = {}
+    for row in all_expenses:
+        cat = row["category"] or "Other"
+        category_stats.setdefault(cat, []).append(float(row["total_amount"] or 0))
+
+    unusual = []
+    overall_average = float(summary["average"] or 0)
+    for row in all_expenses:
+        amount = float(row["total_amount"] or 0)
+        values = category_stats.get(row["category"] or "Other", [])
+        cat_average = sum(values) / len(values) if values else 0
+        threshold = max(cat_average * 1.75, overall_average * 1.5, 1000)
+        if amount >= threshold:
+            unusual.append({
+                "merchant_name": row["merchant_name"],
+                "category": row["category"],
+                "total_amount": amount,
+                "reason": f"₹{amount:,.2f} is unusually high for this spending pattern."
+            })
+    unusual.sort(key=lambda x: x["total_amount"], reverse=True)
+    unusual = unusual[:3]
+
     conn.close()
+
     return render_template(
         "dashboard.html",
         summary=summary,
         category_rows=category_rows,
         month_rows=month_rows,
         recent=recent,
+        top_expenses=top_expenses,
+        top_items=top_items,
+        insights=insights[:4],
+        unusual=unusual,
+        current_month=current_month,
+        current_month_spending=current_month_spending,
+        previous_month_spending=previous_month_spending,
+        monthly_budget=monthly_budget,
+        budget_used_pct=min(budget_used_pct, 100),
+        budget_remaining=budget_remaining,
     )
+
+
+@app.route("/budget", methods=["POST"])
+def update_budget():
+    budget = to_float(request.form.get("monthly_budget"), 20000)
+    if budget <= 0:
+        flash("Budget must be greater than zero.", "error")
+        return redirect(url_for("dashboard"))
+
+    conn = get_db()
+    existing = conn.execute(
+        "SELECT setting_value FROM app_settings WHERE setting_key = ?",
+        ("monthly_budget",),
+    ).fetchone()
+    if existing:
+        conn.execute(
+            "UPDATE app_settings SET setting_value = ? WHERE setting_key = ?",
+            (str(budget), "monthly_budget"),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)",
+            ("monthly_budget", str(budget)),
+        )
+    conn.commit()
+    conn.close()
+    flash("Monthly budget updated.", "success")
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/history")
@@ -245,8 +401,10 @@ def dashboard_api():
     conn = get_db()
     categories = [dict(row) for row in conn.execute("SELECT category, SUM(total_amount) AS total FROM expenses GROUP BY category ORDER BY total DESC")]
     months = [dict(row) for row in conn.execute("SELECT substr(expense_date,1,7) AS month, SUM(total_amount) AS total FROM expenses WHERE expense_date != '' GROUP BY month ORDER BY month")]
+    budget_row = conn.execute("SELECT setting_value FROM app_settings WHERE setting_key = ?", ("monthly_budget",)).fetchone()
+    budget = to_float(budget_row["setting_value"], 20000) if budget_row else 20000
     conn.close()
-    return jsonify({"categories": categories, "months": months})
+    return jsonify({"categories": categories, "months": months, "monthly_budget": budget})
 
 
 @app.route("/export/csv")
