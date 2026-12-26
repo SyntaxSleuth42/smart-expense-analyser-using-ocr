@@ -38,22 +38,93 @@ const statusText = document.getElementById('status');
 
 input.addEventListener('change', () => document.getElementById('file-name').textContent = input.files[0]?.name || 'Choose receipt image');
 
+async function preprocessForOCR(file) {
+  const bitmap = await createImageBitmap(file);
+
+  // Small receipts are difficult for OCR. Upscale them before recognition.
+  const scale = Math.max(3, Math.min(5, 1800 / Math.max(bitmap.width, bitmap.height)));
+  const width = Math.round(bitmap.width * scale);
+  const height = Math.round(bitmap.height * scale);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, width, height);
+
+  const image = ctx.getImageData(0, 0, width, height);
+  const gray = new Uint8Array(width * height);
+
+  for (let i = 0, p = 0; i < image.data.length; i += 4, p++) {
+    gray[p] = Math.round(
+      0.299 * image.data[i] +
+      0.587 * image.data[i + 1] +
+      0.114 * image.data[i + 2]
+    );
+  }
+
+  // Remove long dark table borders/grid lines while preserving text.
+  for (let y = 0; y < height; y++) {
+    let dark = 0;
+    for (let x = 0; x < width; x++) if (gray[y * width + x] < 115) dark++;
+    if (dark > width * 0.55) {
+      for (let x = 0; x < width; x++) gray[y * width + x] = 255;
+    }
+  }
+
+  for (let x = 0; x < width; x++) {
+    let dark = 0;
+    for (let y = 0; y < height; y++) if (gray[y * width + x] < 115) dark++;
+    if (dark > height * 0.55) {
+      for (let y = 0; y < height; y++) gray[y * width + x] = 255;
+    }
+  }
+
+  // Increase contrast and binarize for clearer printed characters.
+  for (let p = 0; p < gray.length; p++) {
+    gray[p] = gray[p] < 185 ? 0 : 255;
+    const i = p * 4;
+    image.data[i] = image.data[i + 1] = image.data[i + 2] = gray[p];
+    image.data[i + 3] = 255;
+  }
+
+  ctx.putImageData(image, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const file = input.files[0];
   if (!file) return;
   button.disabled = true;
-  statusText.textContent = 'Loading OCR…';
+  statusText.textContent = 'Preparing image for OCR…';
   let worker;
   try {
+    const processedImage = await preprocessForOCR(file);
+
     worker = await Tesseract.createWorker('eng', 1, {
       logger: (m) => {
-        if (m.status === 'recognizing text') statusText.textContent = `Reading receipt… ${Math.round(m.progress * 100)}%`;
+        if (m.status === 'recognizing text') {
+          statusText.textContent = `Reading receipt… ${Math.round(m.progress * 100)}%`;
+        }
       }
     });
-    await worker.setParameters({ tessedit_pageseg_mode: '6' });
-    const { data } = await worker.recognize(file);
-    document.getElementById('raw-text').value = data.text;
+
+    // Try two layouts because table-style receipts vary widely.
+    const results = [];
+    for (const psm of ['6', '4']) {
+      await worker.setParameters({ tessedit_pageseg_mode: psm });
+      const result = await worker.recognize(processedImage);
+      results.push(result.data);
+    }
+
+    // Prefer the pass with better OCR confidence.
+    results.sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
+    const best = results[0];
+
+    document.getElementById('raw-text').value = best.text;
     document.getElementById('receipt-name').value = file.name;
     form.submit();
   } catch (error) {
