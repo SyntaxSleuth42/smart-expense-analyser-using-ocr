@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Review Expense · Smart Expense Analyzer{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">OCR RESULT</p><h1>Review extracted expense</h1><p>OCR is not perfect. Verify or correct the fields before saving.</p></div></div>
+<form action="{{ url_for('save_expense') }}" method="post">
+<input type="hidden" name="receipt_image" value="{{ data.receipt_image }}">
+<div class="review-grid">
+  <section class="panel">
+    <h2>Receipt details</h2>
+    <div class="form-grid">
+      <label>Merchant name<input name="merchant_name" value="{{ data.merchant_name }}"></label>
+      <label>Date<input type="text" name="expense_date" value="{{ data.expense_date }}" placeholder="YYYY-MM-DD"></label>
+      <label>Category<select name="category">{% for c in categories %}<option value="{{ c }}" {% if c == data.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+      <label>Subtotal<input type="number" step="0.01" name="subtotal" value="{{ '%.2f'|format(data.subtotal|float) }}"></label>
+      <label>Tax / GST<input type="number" step="0.01" name="tax" value="{{ '%.2f'|format(data.tax|float) }}"></label>
+      <label>Total amount<input type="number" step="0.01" name="total_amount" value="{{ '%.2f'|format(data.total_amount|float) }}"></label>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Detected items</h2>
+    <div id="items">
+      {% for item in data["items"] %}
+      <div class="item-row"><input name="item_name[]" value="{{ item.item_name }}" placeholder="Item"><input type="number" step="0.01" name="quantity[]" value="{{ item.quantity }}" placeholder="Qty"><input type="number" step="0.01" name="price[]" value="{{ item.price }}" placeholder="Price"><button type="button" class="remove" onclick="this.parentElement.remove()">×</button></div>
+      {% endfor %}
+    </div>
+    <button type="button" class="secondary" onclick="addItem()">+ Add item</button>
+  </section>
+</div>
+<section class="panel raw-panel"><h2>Raw OCR text</h2><textarea name="raw_text" rows="10">{{ data.raw_text }}</textarea></section>
+<div class="actions"><a class="secondary" href="{{ url_for('index') }}">Scan another</a><button class="primary" type="submit">Save Expense</button></div>
+</form>
+<script>
+function addItem(){
+ const row=document.createElement('div'); row.className='item-row';
+ row.innerHTML='<input name="item_name[]" placeholder="Item"><input type="number" step="0.01" name="quantity[]" value="1" placeholder="Qty"><input type="number" step="0.01" name="price[]" value="0" placeholder="Price"><button type="button" class="remove" onclick="this.parentElement.remove()">×</button>';
+ document.getElementById('items').appendChild(row);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Expense #{{ expense['expense_id'] }} · Smart Expense Analyzer{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">EXPENSE #{{ expense['expense_id'] }}</p><h1>{{ expense['merchant_name'] }}</h1><p>{{ expense['expense_date'] or 'Date not detected' }} · {{ expense['category'] }}</p></div><a class="secondary button-link" href="{{ url_for('history') }}">Back to History</a></div>
+<div class="stats"><div class="stat"><span>Subtotal</span><strong>₹{{ '%.2f'|format(expense['subtotal']|float) }}</strong></div><div class="stat"><span>Tax</span><strong>₹{{ '%.2f'|format(expense['tax']|float) }}</strong></div><div class="stat"><span>Total</span><strong>₹{{ '%.2f'|format(expense['total_amount']|float) }}</strong></div></div>
+<section class="panel"><h2>Items</h2><table><thead><tr><th>Item</th><th>Quantity</th><th>Price</th></tr></thead><tbody>{% for i in items %}<tr><td>{{ i['item_name'] }}</td><td>{{ i['quantity'] }}</td><td>₹{{ '%.2f'|format(i['price']|float) }}</td></tr>{% else %}<tr><td colspan="3" class="empty">No items detected.</td></tr>{% endfor %}</tbody></table></section>
+<section class="panel"><h2>Raw OCR text</h2><pre class="raw-text">{{ expense['raw_text'] }}</pre></section>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}History · Smart Expense Analyzer{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">SAVED RECORDS</p><h1>Expense History</h1><p>Review all expenses you have saved.</p></div><a class="secondary button-link" href="{{ url_for('export_csv') }}">Export CSV</a></div>
+<section class="panel"><table><thead><tr><th>ID</th><th>Merchant</th><th>Date</th><th>Category</th><th>Total</th><th>Action</th></tr></thead><tbody>
+{% for e in expenses %}<tr><td>#{{ e['expense_id'] }}</td><td><a href="{{ url_for('expense_detail', expense_id=e['expense_id']) }}">{{ e['merchant_name'] }}</a></td><td>{{ e['expense_date'] or '—' }}</td><td><span class="badge">{{ e['category'] }}</span></td><td>₹{{ '%.2f'|format(e['total_amount']|float) }}</td><td><form method="post" action="{{ url_for('delete_expense', expense_id=e['expense_id']) }}" onsubmit="return confirm('Delete this expense?')"><button class="danger" type="submit">Delete</button></form></td></tr>{% else %}<tr><td colspan="6" class="empty">No expenses saved yet.</td></tr>{% endfor %}
+</tbody></table></section>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Smart Expense Analyzer{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">EXPENSE ANALYTICS</p><h1>Dashboard</h1><p>Overview of your saved receipt expenses.</p></div><a class="primary button-link" href="{{ url_for('index') }}">+ Scan Receipt</a></div>
+<div class="stats">
+  <div class="stat"><span>Total expenses</span><strong>{{ summary['count'] }}</strong></div>
+  <div class="stat"><span>Total spending</span><strong>₹{{ '%.2f'|format(summary['total']|float) }}</strong></div>
+  <div class="stat"><span>Average expense</span><strong>₹{{ '%.2f'|format(summary['average']|float) }}</strong></div>
+</div>
+<div class="chart-grid">
+  <section class="panel chart-panel"><h2>Spending by category</h2><canvas id="categoryChart"></canvas></section>
+  <section class="panel chart-panel"><h2>Monthly spending</h2><canvas id="monthChart"></canvas></section>
+</div>
+<section class="panel"><div class="panel-heading"><h2>Recent expenses</h2><a href="{{ url_for('history') }}">View all</a></div>
+<table><thead><tr><th>Merchant</th><th>Date</th><th>Category</th><th>Total</th></tr></thead><tbody>
+{% for e in recent %}<tr><td><a href="{{ url_for('expense_detail', expense_id=e['expense_id']) }}">{{ e['merchant_name'] }}</a></td><td>{{ e['expense_date'] or '—' }}</td><td><span class="badge">{{ e['category'] }}</span></td><td>₹{{ '%.2f'|format(e['total_amount']|float) }}</td></tr>{% else %}<tr><td colspan="4" class="empty">No expenses yet.</td></tr>{% endfor %}
+</tbody></table></section>
+<script>
+const categories={{ category_rows|map(attribute='category')|list|tojson }};
+const categoryValues={{ category_rows|map(attribute='total')|list|tojson }};
+const months={{ month_rows|map(attribute='month')|list|tojson }};
+const monthValues={{ month_rows|map(attribute='total')|list|tojson }};
+new Chart(document.getElementById('categoryChart'),{type:'doughnut',data:{labels:categories,datasets:[{data:categoryValues}]},options:{responsive:true,plugins:{legend:{position:'bottom'}}}});
+new Chart(document.getElementById('monthChart'),{type:'line',data:{labels:months,datasets:[{label:'Spending',data:monthValues,tension:.3,fill:false}]},options:{responsive:true,scales:{y:{beginAtZero:true}}}});
+</script>
+{% endblock %}

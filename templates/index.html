@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Scan Receipt · Smart Expense Analyzer{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">OCR-BASED EXPENSE MANAGEMENT</p>
+    <h1>Turn a receipt image into structured expense data.</h1>
+    <p>Upload a receipt, extract its details using OCR, review the detected information, and save it for analysis.</p>
+  </div>
+</section>
+<section class="upload-card">
+  <div class="upload-icon">▧</div>
+  <h2>Upload Receipt</h2>
+  <p>Supported formats: JPG, JPEG, PNG, WEBP, BMP</p>
+  <form id="scan-form" action="{{ url_for('scan') }}" method="post">
+    <input type="hidden" name="raw_text" id="raw-text">
+    <input type="hidden" name="receipt_name" id="receipt-name">
+    <label class="file-picker">
+      <input type="file" id="receipt" accept="image/png,image/jpeg,image/webp,image/bmp" required>
+      <span id="file-name">Choose receipt image</span>
+    </label>
+    <button class="primary" type="submit">Scan Receipt with OCR</button>
+    <p id="status" role="status"></p>
+  </form>
+</section>
+<section class="steps">
+  <div><b>1</b><span>Upload receipt</span></div>
+  <div><b>2</b><span>Preprocess image</span></div>
+  <div><b>3</b><span>Extract with OCR</span></div>
+  <div><b>4</b><span>Review & save</span></div>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const form = document.getElementById('scan-form');
+const input = document.getElementById('receipt');
+const button = form.querySelector('button');
+const statusText = document.getElementById('status');
+
+input.addEventListener('change', () => document.getElementById('file-name').textContent = input.files[0]?.name || 'Choose receipt image');
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = input.files[0];
+  if (!file) return;
+  button.disabled = true;
+  statusText.textContent = 'Loading OCR…';
+  let worker;
+  try {
+    worker = await Tesseract.createWorker('eng', 1, {
+      logger: (m) => {
+        if (m.status === 'recognizing text') statusText.textContent = `Reading receipt… ${Math.round(m.progress * 100)}%`;
+      }
+    });
+    await worker.setParameters({ tessedit_pageseg_mode: '6' });
+    const { data } = await worker.recognize(file);
+    document.getElementById('raw-text').value = data.text;
+    document.getElementById('receipt-name').value = file.name;
+    form.submit();
+  } catch (error) {
+    console.error(error);
+    statusText.textContent = 'OCR failed. Check your internet connection or try another image.';
+    button.disabled = false;
+  } finally {
+    if (worker) await worker.terminate();
+  }
+});
+
+// Reset the button if the user comes back with the browser's Back button.
+window.addEventListener('pageshow', () => { button.disabled = false; statusText.textContent = ''; });
+</script>
+{% endblock %}
