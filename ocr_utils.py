@@ -1,6 +1,8 @@
 import re
 from collections import Counter
 
+from ml_classifier import MODEL
+
 CATEGORIES = {
     "Food": ["restaurant", "cafe", "coffee", "pizza", "burger", "food", "bakery", "hotel", "swiggy", "zomato", "domino", "kfc", "mcdonald"],
     "Groceries": ["grocery", "supermarket", "mart", "vegetable", "fruit", "milk", "rice", "flour", "bigbasket", "blinkit", "dmart", "reliance fresh"],
@@ -205,7 +207,7 @@ def extract_items(lines, total):
     return cleaned
 
 
-def categorize(text):
+def categorize_rules(text):
     low = text.lower()
     scores = Counter()
     for category, keywords in CATEGORIES.items():
@@ -215,15 +217,33 @@ def categorize(text):
     return scores.most_common(1)[0][0] if scores else "Other"
 
 
+def categorize(text):
+    # ML prediction is primary; rules provide a conservative fallback
+    # for very low-confidence OCR text.
+    ml_category, confidence = MODEL.predict(text)
+    if confidence >= 0.38:
+        return ml_category, confidence, "Machine Learning (Naive Bayes)"
+
+    rule_category = categorize_rules(text)
+    if rule_category != "Other":
+        return rule_category, confidence, "Rule-based fallback"
+
+    return ml_category, confidence, "Machine Learning (low confidence)"
+
+
 def process_text(text):
     lines = [_clean_line(line) for line in text.splitlines() if _clean_line(line)]
     total = extract_total(lines)
     tax = extract_tax(lines)
     subtotal = extract_subtotal(lines, total, tax)
+    category, category_confidence, category_method = categorize(text)
     return {
         "merchant_name": extract_merchant(lines),
+        "address": extract_address(lines),
         "expense_date": extract_date(text),
-        "category": categorize(text),
+        "category": category,
+        "category_confidence": category_confidence,
+        "category_method": category_method,
         "subtotal": subtotal,
         "tax": tax,
         "total_amount": total,
