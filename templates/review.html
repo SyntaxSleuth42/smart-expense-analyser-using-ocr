@@ -9,6 +9,7 @@
     <h2>Receipt details</h2>
     <div class="form-grid">
       <label>Merchant name<input name="merchant_name" value="{{ data.merchant_name }}"></label>
+      <label>Address<input name="address" value="{{ data.address|default('') }}" placeholder="Receipt address"></label>
       <label>Date<input type="text" name="expense_date" value="{{ data.expense_date }}" placeholder="YYYY-MM-DD"></label>
       <label>Category<select name="category">{% for c in categories %}<option value="{{ c }}" {% if c == data.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
       <label>Subtotal<input type="number" step="0.01" name="subtotal" value="{{ '%.2f'|format(data.subtotal|float) }}"></label>
